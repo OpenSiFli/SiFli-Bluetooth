@@ -684,7 +684,7 @@ static void mbox_tx_timeout(void *para)
 
     size = env->tx.data_size - env->tx.offset;
     offset = env->tx.offset;
-    written = ipc_queue_write(env->ipc_port, env->tx.buf + offset, size, 10);
+    written = ipc_queue_write(env->ipc_port, env->tx.buf + offset, size, 5);
 
     LOG_D("mbox timeout write %d %d\n", written, size);
 
@@ -732,7 +732,7 @@ static void mbox_write(uint8_t *bufptr, uint32_t size, bt_eif_callback callback,
     }
 #endif
 
-    written = ipc_queue_write(env->ipc_port, bufptr, size, 10);
+    written = ipc_queue_write(env->ipc_port, bufptr, size, 20);
 
     if (written < size)
     {
@@ -740,7 +740,7 @@ static void mbox_write(uint8_t *bufptr, uint32_t size, bt_eif_callback callback,
         env->tx.offset = written;
         if (env->tx_timer == NULL)
         {
-            env->tx_timer = rt_timer_create("bttx_t", mbox_tx_timeout, RT_NULL, 50, RT_TIMER_FLAG_ONE_SHOT | RT_TIMER_FLAG_SOFT_TIMER);
+            env->tx_timer = rt_timer_create("bttx_t", mbox_tx_timeout, RT_NULL, 20, RT_TIMER_FLAG_ONE_SHOT | RT_TIMER_FLAG_SOFT_TIMER);
         }
 
         if (env->tx_timer != NULL)

@@ -21,22 +21,12 @@
 #define DBG_TAG             "btapp.av"
 //#define DBG_LVL             DBG_INFO
 #include "rtdbg.h"
-#include "bt_connection_manager.h"
+// #include "bt_connection_manager.h"
 
 
-const static U8 av_sbc_capabilities[4] = {0x3F, 0xFF, 0x02, 0x35 }; /*support all */
-/* AAC support capabilities */
-const static U8 av_aac_capabilities[6] = {0x80, 0x01, 0x8C, 0x84, 0xE2, 0x00};
-
-
-static const U8 av_cap_rsp[2][AAC_MEDIA_CODEC_SC_SIZE] =
+static U8 av_cap_rsp[2][AAC_MEDIA_CODEC_SC_SIZE] =
 {
-#ifndef CFG_AV_SHARING
     {AV_SC_MEDIA_CODEC, SBC_MEDIA_CODEC_SC_SIZE - 2, AV_AUDIO << 4, AV_SBC, 0x3F, 0xFF, 0x02, 0x35, 0x0, 0x0},
-#else
-    //!In order to connect headphones, the maximum fixed bitpool is 35
-    {AV_SC_MEDIA_CODEC, SBC_MEDIA_CODEC_SC_SIZE - 2, AV_AUDIO << 4, AV_SBC, 0x3F, 0xFF, 0x02, MAX_BIT_POOL, 0x0, 0x0},
-#endif
     {AV_SC_MEDIA_CODEC, AAC_MEDIA_CODEC_SC_SIZE - 2, AV_AUDIO << 4, AV_MPEG24_AAC, 0x80, 0x01, 0x8C, 0x84, 0xE2, 0x0}
 };
 
@@ -61,6 +51,37 @@ U8 BQB_TEST_CASE = BQB_TEST_RESET;
 
 extern uint8_t   bts2s_avsnk_openFlag;//0x00:dont open a2dp profile; 0x01:open a2dp profile;
 U8 disable_snk_seid = FALSE; //0x00:enable all seid; 0x01:disable all seid;
+
+void bt_av_set_sbc_sample_freq(uint8_t freq_mask)
+{
+    av_cap_rsp[0][4] = (av_cap_rsp[0][4] & ~SBC_CAP_FREQ_MASK) | (freq_mask & SBC_CAP_FREQ_MASK);
+}
+
+void bt_av_set_sbc_chnl_mode(uint8_t chnl_mask)
+{
+    av_cap_rsp[0][4] = (av_cap_rsp[0][4] & ~SBC_CAP_CHNL_MASK) | (chnl_mask & SBC_CAP_CHNL_MASK);
+}
+
+void bt_av_set_sbc_block_length(uint8_t block_mask)
+{
+    av_cap_rsp[0][5] = (av_cap_rsp[0][5] & ~SBC_CAP_BLOCK_MASK) | (block_mask & SBC_CAP_BLOCK_MASK);
+}
+
+void bt_av_set_sbc_subbands(uint8_t subband_mask)
+{
+    av_cap_rsp[0][5] = (av_cap_rsp[0][5] & ~SBC_CAP_SUBBAND_MASK) | (subband_mask & SBC_CAP_SUBBAND_MASK);
+}
+
+void bt_av_set_sbc_alloc_method(uint8_t alloc_mask)
+{
+    av_cap_rsp[0][5] = (av_cap_rsp[0][5] & ~SBC_CAP_ALLOC_MASK) | (alloc_mask & SBC_CAP_ALLOC_MASK);
+}
+
+void bt_av_set_sbc_bitpool(uint8_t min_bp, uint8_t max_bp)
+{
+    av_cap_rsp[0][6] = min_bp;
+    av_cap_rsp[0][7] = max_bp;
+}
 
 static int bt_av_wait_var_set(U8 *p)
 {
@@ -136,8 +157,6 @@ static void bt_av_init_data(bts2s_av_inst_data *inst, bts2_app_stru *bts2_app_da
 
     inst->time_stamp = 0;
     inst->close_pending = FALSE;
-
-
 }
 
 
@@ -235,7 +254,7 @@ void bt_av_store_sbc_cfg(bts2_sbc_cfg *cfg, U8 *sbc_ie)
 {
     U8 i, tmp, mask;
 
-    tmp = (U8)((*sbc_ie) & SBC_IE_SAMPLE_FREQ_MASK);
+    tmp = (U8)((*sbc_ie) & SBC_CAP_FREQ_MASK);
 
     switch (tmp)
     {
@@ -256,7 +275,7 @@ void bt_av_store_sbc_cfg(bts2_sbc_cfg *cfg, U8 *sbc_ie)
         break;
     }
 
-    tmp = (U8)((*sbc_ie) & SBC_IE_CHNL_MODE_MASK);
+    tmp = (U8)((*sbc_ie) & SBC_CAP_CHNL_MASK);
     switch (tmp)
     {
     case 0x01:
@@ -284,7 +303,7 @@ void bt_av_store_sbc_cfg(bts2_sbc_cfg *cfg, U8 *sbc_ie)
 
     sbc_ie++ ;
 
-    tmp = (U8)((*sbc_ie) & SBC_IE_BLOCK_MASK);
+    tmp = (U8)((*sbc_ie) & SBC_CAP_BLOCK_MASK);
     mask = 0x80;
     for (i = 0; i < 4; i++)
     {
@@ -295,9 +314,9 @@ void bt_av_store_sbc_cfg(bts2_sbc_cfg *cfg, U8 *sbc_ie)
         }
         mask >>= 1;
     }
-    cfg->subbands = (U8)(12 - ((*sbc_ie) & SBC_IE_SUBBAND_MASK));
+    cfg->subbands = (U8)(12 - ((*sbc_ie) & SBC_CAP_SUBBAND_MASK));
     cfg->alloc_method = SBC_METHOD_SNR;
-    if (((*sbc_ie) & SBC_IE_ALLOC_METHOD_MASK) == 1)
+    if (((*sbc_ie) & SBC_CAP_ALLOC_MASK) == 1)
     {
         cfg->alloc_method = SBC_METHOD_LOUDNESS;
     }
@@ -559,13 +578,13 @@ static void bt_av_sbc_cfg_para_select(bts2s_av_inst_data *inst, uint16_t con_idx
             break;
         }
 
-        if (*(serv_cap + 4) & 0x20 & av_sbc_capabilities[0])
+        if (*(serv_cap + 4) & 0x20 & av_cap_rsp[0][4])
         {
             app_serv_cap[4] = (0x10 << 1);
             break;
         }
 
-        if (*(serv_cap + 4) & 0x10 & av_sbc_capabilities[0])
+        if (*(serv_cap + 4) & 0x10 & av_cap_rsp[0][4])
         {
             app_serv_cap[4] = 0x10;
             break;
@@ -575,7 +594,7 @@ static void bt_av_sbc_cfg_para_select(bts2s_av_inst_data *inst, uint16_t con_idx
 
     for (i = 0; i < 4; i++)
     {
-        if (*(serv_cap + 4) & (0x01 << i) & av_sbc_capabilities[0])
+        if (*(serv_cap + 4) & (0x01 << i) & av_cap_rsp[0][4])
         {
             app_serv_cap[4] |= (0x01 << i);
             break;
@@ -584,7 +603,7 @@ static void bt_av_sbc_cfg_para_select(bts2s_av_inst_data *inst, uint16_t con_idx
     // app_serv_cap[4] |= 0x02;
     for (i = 0; i < 4; i++)
     {
-        if (*(serv_cap + 5) & (0x10 << i) & av_sbc_capabilities[1])
+        if (*(serv_cap + 5) & (0x10 << i) & av_cap_rsp[0][5])
         {
             app_serv_cap[5] = (0x10 << i);
             break;
@@ -592,7 +611,7 @@ static void bt_av_sbc_cfg_para_select(bts2s_av_inst_data *inst, uint16_t con_idx
     }
     for (i = 0; i < 2; i++)
     {
-        if (*(serv_cap + 5) & (0x04 << i) & av_sbc_capabilities[1])
+        if (*(serv_cap + 5) & (0x04 << i) & av_cap_rsp[0][5])
         {
             app_serv_cap[5] |= (0x04 << i);
             break;
@@ -600,7 +619,7 @@ static void bt_av_sbc_cfg_para_select(bts2s_av_inst_data *inst, uint16_t con_idx
     }
     for (i = 0; i < 2; i++)
     {
-        if (*(serv_cap + 5) & (0x01 << i) & av_sbc_capabilities[1])
+        if (*(serv_cap + 5) & (0x01 << i) & av_cap_rsp[0][5])
         {
             app_serv_cap[5] |= (0x01 << i);
             break;
@@ -608,18 +627,26 @@ static void bt_av_sbc_cfg_para_select(bts2s_av_inst_data *inst, uint16_t con_idx
     }
 
     /*take the min/max bitpool from peer rsp */
-    app_serv_cap[6] = inst->con[con_idx].act_cfg.min_bitpool;
-#ifndef CFG_AV_SHARING
-    app_serv_cap[7] = inst->con[con_idx].act_cfg.max_bitpool;
-#else
-    if (inst->con[con_idx].act_cfg.max_bitpool >= MAX_BIT_POOL)
+    if (inst->con[con_idx].act_cfg.min_bitpool >= av_cap_rsp[0][6])
     {
-        app_serv_cap[7] = MAX_BIT_POOL;
+        app_serv_cap[6] = inst->con[con_idx].act_cfg.min_bitpool;
     }
-#endif
+    else
+    {
+        app_serv_cap[6] = av_cap_rsp[0][6];
+    }
+
+    //! take the max bitpool from peer rsp and make sure it is not larger than our max bitpool
+    if (inst->con[con_idx].act_cfg.max_bitpool >= av_cap_rsp[0][7])
+    {
+        app_serv_cap[7] = av_cap_rsp[0][7];
+    }
+    else
+    {
+        app_serv_cap[7] = inst->con[con_idx].act_cfg.max_bitpool;
+    }
 
     bt_av_store_sbc_cfg(&inst->con[con_idx].act_cfg, app_serv_cap + 4);
-
 }
 
 
@@ -642,7 +669,7 @@ static void bt_av_aac_cfg_para_select(bts2s_av_inst_data *inst, uint16_t con_idx
     //select sampling frequency
     do
     {
-        if (*(serv_cap + 5) & av_aac_capabilities[1])
+        if (*(serv_cap + 5) & av_cap_rsp[1][5])
         {
             /*... a workaround for sonorix (has very bad sound unless using 32k_hz) */
             app_serv_cap[5] = 0x01;
@@ -650,7 +677,7 @@ static void bt_av_aac_cfg_para_select(bts2s_av_inst_data *inst, uint16_t con_idx
             break;
         }
 
-        if (*(serv_cap + 6) & 0xF0 & av_aac_capabilities[2])
+        if (*(serv_cap + 6) & 0xF0 & av_cap_rsp[1][6])
         {
             /*... a workaround for sonorix (has very bad sound unless using 32k_hz) */
             app_serv_cap[5] = 0x00;
@@ -663,14 +690,14 @@ static void bt_av_aac_cfg_para_select(bts2s_av_inst_data *inst, uint16_t con_idx
     //select channels field
     do
     {
-        if (*(serv_cap + 6) & 0x04 & av_aac_capabilities[2])
+        if (*(serv_cap + 6) & 0x04 & av_cap_rsp[1][6])
         {
             /*... a workaround for sonorix (has very bad sound unless using 32k_hz) */
             app_serv_cap[6] |= 0x04;
             break;
         }
 
-        if (*(serv_cap + 6) & 0x08 & av_aac_capabilities[2])
+        if (*(serv_cap + 6) & 0x08 & av_cap_rsp[1][6])
         {
             /*... a workaround for sonorix (has very bad sound unless using 32k_hz) */
             app_serv_cap[6] |= 0x08;
@@ -2158,14 +2185,23 @@ static void bt_av_hdl_suspend_cfm(bts2_app_stru *bts2_app_data)
 #ifdef CFG_AV_SRC
         if (bt_av_get_src_streaming_number() == 0)
         {
-#ifdef AUDIO_USING_MANAGER
             if (inst->src_data.tid)
             {
                 bts2_timer_ev_cancel(inst->src_data.tid, NULL, NULL);
                 inst->src_data.tid = 0;
             }
-#endif
             inst->src_data.stream_frm_time_begin = 0;
+        }
+        else
+        {
+            for (U8 con_idx = 0; con_idx < MAX_CONNS; con_idx++)
+            {
+                if (inst->con[con_idx].st == avconned_streaming && inst->con[con_idx].cfg == AV_AUDIO_SRC)
+                {
+                    bt_av_suspend_stream(con_idx);
+                    break;
+                }
+            }
         }
         U8 play_status = bt_av_get_a2dp_stream_state(&inst->con[con_idx].av_rmt_addr);
 #ifdef  CFG_AVRCP
@@ -2393,11 +2429,11 @@ static void bt_av_hdl_stream_mtu_size_ind(bts2_app_stru *bts2_app_data)
 #ifdef AUDIO_USING_MANAGER
         audio_server_select_private_audio_device(AUDIO_TYPE_LOCAL_MUSIC, AUDIO_DEVICE_A2DP_SINK);
 #endif
+    }
+#endif
 
 #if defined(CFG_AV_SHARING)
-        av_set_max_stream_buffer_cnt(4);
-#endif
-    }
+    av_set_max_stream_buffer_cnt(4);
 #endif
 
     bt_notify_profile_state_info_t profile_state = {0};

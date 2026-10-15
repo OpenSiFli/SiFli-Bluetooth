@@ -69,8 +69,13 @@ static int bt_avsrc_register_audio_open(void *user_data, int (*input)(audio_serv
     {
         for (uint32_t i = 0; i < MAX_CONNS; i++)
         {
-            if (inst->con[i].cfg == AV_AUDIO_SRC)
+            if ((inst->con[i].cfg == AV_AUDIO_SRC) && (inst->con[i].st == avconned_open))
+            {
+                //!Only the start command of the first connection needs to be triggered,
+                //!and the rest of the connections will be triggered serially
                 bt_av_start_stream_by_audio_server(i);
+                break;
+            }
         }
     }
 
@@ -92,8 +97,13 @@ static int bt_avsrc_register_audio_close(void *user_data)
     inst->src_data.audio_state = AVSRC_AUDIO_SER_IDLE;
     for (uint32_t i = 0; i < MAX_CONNS; i++)
     {
-        if (inst->con[i].cfg == AV_AUDIO_SRC)
+        if ((inst->con[i].cfg == AV_AUDIO_SRC) && (inst->con[i].st == avconned_streaming))
+        {
+            //!Only the suspend command of the first connection needs to be triggered,
+            //!and the rest of the connections will be triggered serially
             bt_av_suspend_stream_by_audio_server(i);
+            break;
+        }
     }
     return 0;
 }
@@ -616,9 +626,7 @@ U8 bt_avsrc_prepare_sbc(bts2s_av_inst_data *inst, U8 con_idx)
         cfg->samples_per_l2c_frm = cfg->frms_per_payload * (cfg->subbands * cfg->blocks);
         cfg->bytes_to_rd = (2 * cfg->chnls) * cfg->samples_per_l2c_frm;
 
-#ifdef CFG_AV_SHARING
         if (bt_av_get_src_streaming_number() < 1)
-#endif
         {
             inst->src_data.m_sec_per_pkt = ((cfg->samples_per_l2c_frm * 1000 * MILLISECOND) / cfg->sample_freq);
 
@@ -683,12 +691,12 @@ void bt_avsrc_hdl_disc_handler(bts2s_av_inst_data *inst, uint8_t con_idx)
             inst->src_data.tid = 0;
             send_timer_added = 0;
         }
+
+        bt_avsrc_set_start_flag(FALSE);
+
+        bts2_sbc_encode_completed();
     }
 #endif
-
-    bt_avsrc_set_start_flag(FALSE);
-
-    bts2_sbc_encode_completed();
 }
 
 
@@ -696,8 +704,20 @@ void bt_avsrc_hdl_disc_handler(bts2s_av_inst_data *inst, uint8_t con_idx)
 int8_t bt_avsrc_hdl_streaming_start(bts2s_av_inst_data *inst, uint8_t con_idx)
 {
 #ifdef AUDIO_USING_MANAGER
-    if ((inst->con[con_idx].st == avconned_streaming) && (inst->src_data.input_cb != NULL))
-        inst->src_data.input_cb(as_callback_cmd_cache_empty, NULL, 0);
+    if (bt_av_get_src_streaming_number() == 1)
+    {
+        if ((inst->con[con_idx].st == avconned_streaming) && (inst->src_data.input_cb != NULL))
+            inst->src_data.input_cb(as_callback_cmd_cache_empty, NULL, 0);
+    }
+
+    for (U8 i = 0; i < MAX_CONNS; i++)
+    {
+        if ((inst->con[i].st == avconned_open) && (inst->con[i].cfg == AV_AUDIO_SRC))
+        {
+            bt_av_start_stream(i);
+            break;
+        }
+    }
 #endif
     return 0;
 
@@ -1092,14 +1112,14 @@ static uint16_t bt_avsrc_send_data(struct rt_ringbuffer32 *rb)
 
     uint8_t is_empty = 0;
 
-    con_idx = bt_avsrc_get_plyback_conn(inst);
+    con_idx = bt_avsrc_get_stream_conn(inst);
 
 
     if (con_idx == - 1)
         return 0;
 
     //zhengyu:avoid timer timeout while waiting for suspend cfm
-    if (inst->con[con_idx].st == avconned_streaming && !inst->con[con_idx].suspend_pending)
+    if (!inst->con[con_idx].suspend_pending)
     {
         do
         {
@@ -1292,7 +1312,7 @@ uint16_t bt_avsrc_sharing(struct rt_ringbuffer32 *rb)
     U8 *pkt_ptr = NULL;
     size_t bytes_rd = 0;
     U32 actual_time_expired;
-    U32 actual_timer_delay;
+    U32 actual_timer_delay = 0;
     int con_idx;
     bts2_sbc_cfg *act_cfg  = NULL;
     U16 pkt_len;
@@ -1329,21 +1349,6 @@ uint16_t bt_avsrc_sharing(struct rt_ringbuffer32 *rb)
 
                 actual_time_expired = inst->src_data.stream_frm_time_end - inst->src_data.stream_frm_time_begin;
                 actual_timer_delay = actual_time_expired - inst->src_data.m_sec_time_4_next_pkt;
-                inst->src_data.u_sec_per_pkt_sum += inst->src_data.u_sec_per_pkt;
-                inst->src_data.m_sec_time_4_next_pkt = inst->src_data.m_sec_per_pkt - actual_timer_delay;
-
-                if (inst->src_data.u_sec_per_pkt_sum >= (inst->src_data.m_sec_per_pkt * 1000))
-                {
-                    //USER_TRACE("Cal us %d, ori %d, target %d\n", inst->src_data.u_sec_per_pkt_sum, inst->src_data.m_sec_per_pkt, inst->src_data.m_sec_time_4_next_pkt);
-#if 0
-                    inst->src_data.m_sec_time_4_next_pkt += inst->src_data.m_sec_per_pkt - 1;
-                    inst->src_data.u_sec_per_pkt_sum = 0;
-#else
-                    inst->src_data.m_sec_time_4_next_pkt += inst->src_data.m_sec_per_pkt;
-                    inst->src_data.u_sec_per_pkt_sum = inst->src_data.u_sec_per_pkt_sum % 1000;
-#endif
-                    is_update_us = 1;
-                }
             }
 
             inst->src_data.stream_frm_time_begin = BTS2_GET_TIME();
@@ -1380,6 +1385,14 @@ uint16_t bt_avsrc_sharing(struct rt_ringbuffer32 *rb)
             {
                 rt_ringbuffer32_get((struct rt_ringbuffer32 *)rb, (U8 *)&pkt_len, sizeof(pkt_len));
 
+                if (pkt_len < AV_FIXED_MEDIA_PKT_HDR_SIZE + 1)
+                {
+                    LOG_D("pkt len error!!!!\n");
+                    if (inst->src_data.discard_data)
+                        rt_ringbuffer32_get((struct rt_ringbuffer32 *)rb, inst->src_data.discard_data, pkt_len);
+                    break;
+                }
+
                 pkt_ptr = bmalloc(pkt_len);
 
                 if (!pkt_ptr)
@@ -1393,51 +1406,49 @@ uint16_t bt_avsrc_sharing(struct rt_ringbuffer32 *rb)
                 rt_ringbuffer32_get((struct rt_ringbuffer32 *)rb, pkt_ptr, pkt_len);
             }
 
+            bts2_sbc_cfg *cfg = &inst->con[con_idx].act_cfg;
+            U8 nb_sbc_frm = pkt_ptr[12];
 
-            // if (inst->con[con_idx].st == avconned_streaming)
+            if (nb_sbc_frm < cfg->frms_per_payload)
+                cfg->frms_per_payload = nb_sbc_frm;
+
+            U32 tmp_m_sec_per_pkt;
+            U32 tmp_u_sec_per_pkt;
+            bt_avsrc_cal_time_next_pkt(inst, con_idx, nb_sbc_frm, &tmp_m_sec_per_pkt, &tmp_u_sec_per_pkt);
+
+            inst->src_data.u_sec_sync_pkt_sum += tmp_u_sec_per_pkt;
+
+            inst->src_data.m_sec_time_4_next_pkt = (S32)tmp_m_sec_per_pkt - (S32)actual_timer_delay + inst->src_data.u_sec_sync_pkt_sum / 1000;
+
+            inst->src_data.u_sec_sync_pkt_sum = inst->src_data.u_sec_sync_pkt_sum % 1000;
+
+            if (inst->src_data.m_sec_time_4_next_pkt < 0)
             {
-                bts2_sbc_cfg *cfg = &inst->con[con_idx].act_cfg;
-                U8 nb_sbc_frm = pkt_ptr[12];
-
-                if (nb_sbc_frm < cfg->frms_per_payload)
-                {
-                    U32 tmp_m_sec_per_pkt;
-                    U32 tmp_u_sec_per_pkt;
-                    bt_avsrc_cal_time_next_pkt(inst, con_idx, nb_sbc_frm, &tmp_m_sec_per_pkt, &tmp_u_sec_per_pkt);
-
-                    inst->src_data.u_sec_sync_pkt_sum += inst->src_data.m_sec_per_pkt * 1000 + inst->src_data.u_sec_per_pkt \
-                                                         - (tmp_m_sec_per_pkt * 1000 + tmp_u_sec_per_pkt);
-
-                    if (inst->src_data.u_sec_sync_pkt_sum >= (inst->src_data.m_sec_time_4_next_pkt * 1000))
-                    {
-                        inst->src_data.u_sec_sync_pkt_sum -= (inst->src_data.m_sec_time_4_next_pkt * 1000);
-                        inst->src_data.m_sec_time_4_next_pkt = 0;
-                        //LOG_D("synchronization time\n");
-                    }
-                }
-
-                inst->time_stamp += nb_sbc_frm * act_cfg->blocks * act_cfg->subbands;
-
-                for (U8 i = 0; i < MAX_CONNS; i++)
-                {
-                    if (inst->con[i].st == avconned_streaming && inst->con[i].cfg == AV_AUDIO_SRC)
-                    {
-                        U8 *stream_data = bmalloc(pkt_len);
-                        if (stream_data)
-                        {
-                            memcpy(stream_data, pkt_ptr, pkt_len);
-                            av_stream_data_req(inst->con[i].stream_hdl,
-                                               FALSE,
-                                               FALSE,
-                                               96, //any dynamic PT in the range 96 - 127
-                                               inst->time_stamp,
-                                               pkt_len,
-                                               stream_data); /**/
-                        }
-                    }
-                }
-                bfree(pkt_ptr);
+                LOG_D("synchronization time\n");
             }
+
+            inst->time_stamp += nb_sbc_frm * act_cfg->blocks * act_cfg->subbands;
+
+            for (U8 i = 0; i < MAX_CONNS; i++)
+            {
+                if (inst->con[i].st == avconned_streaming && inst->con[i].cfg == AV_AUDIO_SRC)
+                {
+                    U8 *stream_data  = bmalloc(pkt_len);
+
+                    if (stream_data)
+                    {
+                        memcpy(stream_data, pkt_ptr, pkt_len);
+                        av_stream_data_req(inst->con[i].stream_hdl,
+                                           FALSE,
+                                           FALSE,
+                                           96, //any dynamic PT in the range 96 - 127
+                                           inst->time_stamp,
+                                           pkt_len,
+                                           stream_data); /**/
+                    }
+                }
+            }
+            bfree(pkt_ptr);
         }
         while (0);
 

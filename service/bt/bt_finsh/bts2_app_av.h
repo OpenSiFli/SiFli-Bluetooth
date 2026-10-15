@@ -44,16 +44,16 @@
 #define  FIXED_44_1_KHZ                        (0x2f)
 
 #ifndef CFG_AV_SHARING
-    #define  SINK_DATA_LIST_START_THRESHOLD    (5)
-    #define  SINK_DATA_LIST_MAX_THRESHOLD      (10)
+    #define  SINK_DATA_LIST_START_THRESHOLD    (8)
+    #define  SINK_DATA_LIST_MAX_THRESHOLD      (16)
     #define  BIT_RATE_DEAFLUT                  (327)
-    #define  MAX_BIT_POOL                      (0x35)
 #else
     #define  SINK_DATA_LIST_START_THRESHOLD    (10)
     #define  SINK_DATA_LIST_MAX_THRESHOLD      (30)
     #define  BIT_RATE_DEAFLUT                  (229)
-    #define  MAX_BIT_POOL                      (0x19)
 #endif
+
+#define  SINK_WRITE_CACHE_SIZE                 (12 * 1024)
 
 #define MAX_NUM_LOCAL_SEIDS (MAX_NUM_LOCAL_SNK_SEIDS + MAX_NUM_LOCAL_SRC_SEIDS)
 
@@ -68,11 +68,37 @@
 #define MAX_NUM_RMT_SEIDS    (10)
 
 #define SBC_MEDIA_CODEC_SC_SIZE  (8)
-#define SBC_IE_SAMPLE_FREQ_MASK  ((U8)0xF0)
-#define SBC_IE_CHNL_MODE_MASK    ((U8)0x0F)
-#define SBC_IE_BLOCK_MASK        ((U8)0xF0)
-#define SBC_IE_SUBBAND_MASK      ((U8)0x0C)
-#define SBC_IE_ALLOC_METHOD_MASK ((U8)0x03)
+
+//frequency
+#define SBC_CAP_FREQ_16000       ((U8)0x80)
+#define SBC_CAP_FREQ_32000       ((U8)0x40)
+#define SBC_CAP_FREQ_44100       ((U8)0x20)
+#define SBC_CAP_FREQ_48000       ((U8)0x10)
+#define SBC_CAP_FREQ_MASK        ((U8)0xF0)
+
+//channel mode
+#define SBC_CAP_CHNL_MONO        ((U8)0x08)
+#define SBC_CAP_CHNL_DUAL        ((U8)0x04)
+#define SBC_CAP_CHNL_STEREO      ((U8)0x02)
+#define SBC_CAP_CHNL_JOINT       ((U8)0x01)
+#define SBC_CAP_CHNL_MASK        ((U8)0x0F)
+
+//block size
+#define SBC_CAP_BLOCK_4          ((U8)0x80)
+#define SBC_CAP_BLOCK_8          ((U8)0x40)
+#define SBC_CAP_BLOCK_12         ((U8)0x20)
+#define SBC_CAP_BLOCK_16         ((U8)0x10)
+#define SBC_CAP_BLOCK_MASK       ((U8)0xF0)
+
+//subbands
+#define SBC_CAP_SUBBAND_4        ((U8)0x08)
+#define SBC_CAP_SUBBAND_8        ((U8)0x04)
+#define SBC_CAP_SUBBAND_MASK     ((U8)0x0C)
+
+//allocation method
+#define SBC_CAP_ALLOC_SNR        ((U8)0x02)
+#define SBC_CAP_ALLOC_LOUDNESS   ((U8)0x01)
+#define SBC_CAP_ALLOC_MASK       ((U8)0x03)
 
 
 #define AAC_MEDIA_CODEC_SC_SIZE  (10)
@@ -311,15 +337,15 @@ typedef struct
     U32 m_sec_per_pkt;
     U32 u_sec_per_pkt;
     U32 u_sec_per_pkt_sum;
-    U32 u_sec_sync_pkt_sum;
+    S32 u_sec_sync_pkt_sum;
     S32 m_sec_time_4_next_pkt;
     U32 stream_frm_time_begin;
     U32 stream_frm_time_end;
 #ifdef AUDIO_USING_MANAGER
     audio_device_input_callback input_cb;
     avsrc_audio_ser_st audio_state;
-    U32 tid;
 #endif
+    U32 tid;
 #ifdef CFG_AV_SHARING
     U8 *discard_data;
 #endif
@@ -351,6 +377,12 @@ typedef struct
     #include "bts2_app_av_snk.h"
 #endif
 
+void bt_av_set_sbc_sample_freq(uint8_t freq_mask);
+void bt_av_set_sbc_chnl_mode(uint8_t chnl_mask);
+void bt_av_set_sbc_block_length(uint8_t block_mask);
+void bt_av_set_sbc_subbands(uint8_t subband_mask);
+void bt_av_set_sbc_alloc_method(uint8_t alloc_mask);
+void bt_av_set_sbc_bitpool(uint8_t min_bp, uint8_t max_bp);
 
 #ifdef CFG_AV_SNK
     extern U8 bt_avsnk_prepare_sbc(bts2s_av_inst_data *inst, U8 con_idx);

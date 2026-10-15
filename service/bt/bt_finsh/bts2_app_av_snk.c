@@ -615,7 +615,7 @@ static void bt_avsnk_decode_handle_start_event(U8 con_idx, bts2s_av_decode_para_
             param.write_channnel_num = 2;
         }
         param.write_bits_per_sample = 16;
-        param.write_cache_size = 8192;
+        param.write_cache_size = SINK_WRITE_CACHE_SIZE;
         decode_para[con_idx].debug_tx_cnt = 0;
         inst_data->con[con_idx].snk_data.audio_client = audio_open(AUDIO_TYPE_BT_MUSIC, AUDIO_TX, &param, audio_bt_music_client_cb, (void *)&inst_data->con[con_idx].idx);
         decode_para[con_idx].is_stopped = 0;
@@ -1702,20 +1702,14 @@ void bt_avsnk_hdl_streamdata_ind(bts2s_av_inst_data *inst, uint8_t con_idx, BTS2
         ret = list_push_back(&inst->con[con_idx].snk_data.playlist, &(pt_data->hdr), con_idx);
         if (ret == 1)
         {
-            if ((inst->con[con_idx].snk_data.a2dp_trigger == TRUE) && (inst->con[con_idx].snk_data.play_state == FALSE))
-            {
-                inst->con[con_idx].snk_data.a2dp_trigger = FALSE;
-                rt_event_send(g_playback_evt, 1 << (con_idx + PLAYBACK_GETDATA_EVENT_FLAG_IDX));
-            }
-            else if (inst->con[con_idx].snk_data.play_state == FALSE)
+            if (inst->con[con_idx].snk_data.play_state == FALSE)
             {
 #ifdef A2DP_RELAY_SERVICE
                 a2dp_relay_trigger_audio_server();
 #endif // A2DP_RELAY_SERVICE
                 inst->con[con_idx].snk_data.play_state = TRUE;
-                inst->con[con_idx].snk_data.a2dp_trigger = TRUE;
-                USER_TRACE("av_snk.c re-open a2dp\r\n");
-                rt_event_send(g_playback_evt, 1 << (con_idx + PLAYBACK_START_EVENT_FLAG_IDX));
+                inst->con[con_idx].snk_data.a2dp_trigger = FALSE;
+                rt_event_send(g_playback_evt, 1 << (con_idx + PLAYBACK_GETDATA_EVENT_FLAG_IDX));
             }
         }
         else if (ret == 2)
@@ -1723,9 +1717,18 @@ void bt_avsnk_hdl_streamdata_ind(bts2s_av_inst_data *inst, uint8_t con_idx, BTS2
             list_hdr_t *hdr;
             hdr = list_pop_front(&inst->con[con_idx].snk_data.playlist, con_idx);
             bfree(hdr);
-            inst->con[con_idx].snk_data.a2dp_trigger = FALSE;
+            // inst->con[con_idx].snk_data.a2dp_trigger = FALSE;
             //?Need to re-trigger?
             rt_event_send(g_playback_evt, 1 << (con_idx + PLAYBACK_GETDATA_EVENT_FLAG_IDX));
+        }
+        else if (ret == 0)
+        {
+            if ((inst->con[con_idx].snk_data.a2dp_trigger == FALSE) && (inst->con[con_idx].snk_data.audio_client == NULL))
+            {
+                USER_TRACE("av_snk.c re-open a2dp\r\n");
+                inst->con[con_idx].snk_data.a2dp_trigger = TRUE;
+                rt_event_send(g_playback_evt, 1 << (con_idx + PLAYBACK_START_EVENT_FLAG_IDX));
+            }
         }
 #else
         bfree(msg->data);
