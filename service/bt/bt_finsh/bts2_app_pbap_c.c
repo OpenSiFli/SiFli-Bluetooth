@@ -209,6 +209,29 @@ continue_parse_value:
 
 }
 
+/* Join the five structured-name components without adding separators. */
+static char *bt_pbap_join_n_field(const CARD_Char *data, int len, int *name_len)
+{
+    char *name;
+    int src;
+    int dst = 0;
+
+    if (!data || len < 0 || !name_len)
+        return NULL;
+
+    name = (char *)bmalloc(len > 0 ? len : 1);
+    if (!name)
+        return NULL;
+
+    for (src = 0; src < len; src++)
+    {
+        if (data[src] != ';')
+            name[dst++] = data[src];
+    }
+
+    *name_len = dst;
+    return name;
+}
 static void bt_pbap_clt_dump_vcard(void)
 {
     // LOG_D("*********************************************\n");
@@ -569,9 +592,13 @@ void DataHandler(void *userData, const CARD_Char *data, int len)
             else if (type == BT_PBAP_CLT_FN || type == BT_PBAP_CLT_N)
             {
                 if (local_inst->is_valid_vcard &&
-                    (type == BT_PBAP_CLT_FN ||
-                     !(local_inst->elem_index & BT_PBAP_ELEM_FN)))
+                        (type == BT_PBAP_CLT_FN ||
+                         !(local_inst->elem_index & BT_PBAP_ELEM_FN)))
                 {
+                    char *parsed_name = NULL;
+                    const char *name_data = (const char *)data;
+                    int name_len = len;
+
                     if (local_inst->pbab_vcard->v_name.name)
                     {
                         bfree(local_inst->pbab_vcard->v_name.name);
@@ -579,15 +606,25 @@ void DataHandler(void *userData, const CARD_Char *data, int len)
                         local_inst->pbab_vcard->v_name.length = 0;
                     }
 
-                    local_inst->pbab_vcard->v_name.length = len;
-                    local_inst->pbab_vcard->v_name.name = bmalloc(len);
-                    BT_OOM_ASSERT(local_inst->pbab_vcard->v_name.name);
-                    if (local_inst->pbab_vcard->v_name.name)
+                    if (type == BT_PBAP_CLT_N)
+                        parsed_name = bt_pbap_join_n_field(data, len, &name_len);
+
+                    if (type != BT_PBAP_CLT_N || parsed_name)
                     {
-                        memcpy(local_inst->pbab_vcard->v_name.name, data, len);
+                        if (parsed_name)
+                            name_data = parsed_name;
+
+                        local_inst->pbab_vcard->v_name.length = name_len;
+                        local_inst->pbab_vcard->v_name.name = name_len > 0 ? bmalloc(name_len) : NULL;
+                        BT_OOM_ASSERT(name_len == 0 || local_inst->pbab_vcard->v_name.name);
+                        if (local_inst->pbab_vcard->v_name.name)
+                            memcpy(local_inst->pbab_vcard->v_name.name, name_data, name_len);
+
                         if (type == BT_PBAP_CLT_N)
                             local_inst->elem_index |= BT_PBAP_ELEM_N;
                     }
+
+                    bfree(parsed_name);
                 }
                 type = BT_PBAP_CLT_VCARD_IDLE;
             }
@@ -1166,7 +1203,7 @@ bt_err_t bt_pbap_client_pull_vcard(const U8 *vcard_handle, U8 handle_len)
     return ret;
 }
 
-bt_err_t bt_pbap_client_pull_vcard_list( bt_notify_pbap_search_type_t search_by,
+bt_err_t bt_pbap_client_pull_vcard_list(bt_notify_pbap_search_type_t search_by,
                                         const U8 *keyword, U8 keyword_len)
 {
     USER_TRACE(">> pull vcard list\n");
