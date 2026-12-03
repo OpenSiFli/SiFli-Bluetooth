@@ -130,9 +130,9 @@ static bts2_hfp_ag_device_info *bt_hfp_ag_app_get_busy_device(bts2_hfp_ag_inst_d
 static hfp_phone_call_info_t g_remote_calls_info ;
 hfp_cind_status_t g_cind_states;
 
-void bt_hfp_ag_app_call_status_change(U8 mux_id, char *phone_num, uint8_t phone_len, uint8_t active, uint8_t callsetup_state, uint8_t call_dir)
+int bt_hfp_ag_app_call_status_change(U8 mux_id, char *phone_num, uint8_t phone_len, uint8_t active, uint8_t callsetup_state, uint8_t call_dir)
 {
-    phone_call_status_t call_status;
+    phone_call_status_t call_status = 0xff;
 
     if (0 == active && 0 == callsetup_state)
     {
@@ -180,14 +180,29 @@ void bt_hfp_ag_app_call_status_change(U8 mux_id, char *phone_num, uint8_t phone_
         g_remote_calls_info.call_mtpty = 0;
     }
 
-    HFP_CALL_INFO_T call_info;
-    call_info.num_active = active;
-    call_info.num_held = 0;
-    call_info.callsetup_state = callsetup_state;
-    bmemcpy(&call_info.phone_number, phone_num, phone_len);
-    call_info.phone_type = 0x81;
-    call_info.phone_len = phone_len;
-    bt_hfp_ag_call_state_update_listener(mux_id, &call_info);
+    uint32_t call_info_size = sizeof(HFP_CALL_INFO_T) + ((phone_len > 0) ? phone_len - 1 : 0);
+    HFP_CALL_INFO_T *call_info = (HFP_CALL_INFO_T *)bmalloc(call_info_size);
+    if (call_info == NULL)
+    {
+        LOG_E("failed to allocate HFP call info");
+        return -1;
+    }
+    bmemset(call_info, 0, call_info_size);
+
+    call_info->type = 0;
+    call_info->mux_id = mux_id;
+    call_info->num_active = active;
+    call_info->num_held = 0;
+    call_info->callsetup_state = callsetup_state;
+    call_info->phone_type = PHONE_NUMBER_TYPE_UNKNOWN;
+    call_info->phone_len = phone_len;
+    if (phone_len > 0)
+    {
+        bmemcpy(call_info->phone_number, phone_num, phone_len);
+    }
+    bt_hfp_ag_call_state_update_listener(mux_id, call_info);
+    bfree(call_info);
+    return 0;
 }
 
 void bt_hfp_ag_app_cind_status_change(uint8_t type, uint8_t val)
