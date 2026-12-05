@@ -92,7 +92,7 @@ int8_t bt_start_inquiry(bts2_app_stru *bts2_app_data, U32 dev_mask_cls, U16 time
 #ifdef BSP_BQB_TEST
     inq_filter.dev_mask_cls = BT_DEVCLS_MISC;
 #else
-    inq_filter.dev_mask_cls = BT_DEVCLS_AUDIO;
+    inq_filter.dev_mask_cls = dev_mask_cls;
 #endif
     bts2_app_data->bd_list_num = 0;
     bts2_app_data->inquiry_list_num = 0;
