@@ -387,7 +387,9 @@ bt_err_t bt_interface_disc_ext(unsigned char *mac, bt_profile_t ext_profile)
         break;
 #endif
     case BT_PROFILE_HFP:
+#ifdef CFG_HFP_HF
         bt_hfp_hf_start_disc(&bd_addr);
+#endif
         break;
 
 #ifdef BT_FINSH_PAN
@@ -400,6 +402,56 @@ bt_err_t bt_interface_disc_ext(unsigned char *mac, bt_profile_t ext_profile)
         LOG_E("this function is not supported");
         break;
     }
+    return BT_EOK;
+}
+
+bt_err_t bt_interface_disc_to_source_ext(unsigned char *mac, bt_profile_t ext_profile)
+{
+    BTS2S_BD_ADDR     bd_addr = {0};
+
+    bt_interface_this_connect_addr(mac, &bd_addr);
+
+    if (bd_is_empty(&bd_addr))
+    {
+        USER_TRACE(">> address invalid\n");
+        return BT_ERROR_INPARAM;
+    }
+
+    USER_TRACE("disconnect source addr: %04X:%02X:%06lX\n",
+               bd_addr.nap,
+               bd_addr.uap,
+               (unsigned long)bd_addr.lap);
+
+    switch (ext_profile)
+    {
+    case BT_PROFILE_HFP:
+#ifdef CFG_HFP_AG
+        bt_hfp_ag_disconnect_request(&bd_addr);
+        break;
+#else
+        return BT_ERROR_UNSUPPORTED;
+#endif
+
+    case BT_PROFILE_AVRCP:
+#ifdef CFG_AVRCP
+        bt_avrcp_disc_2_dev(&bd_addr);
+        break;
+#else
+        return BT_ERROR_UNSUPPORTED;
+#endif
+
+    case BT_PROFILE_A2DP:
+#ifdef CFG_AV_SRC
+        bt_avsrc_disc_by_addr(&bd_addr);
+        break;
+#else
+        return BT_ERROR_UNSUPPORTED;
+#endif
+
+    default:
+        return BT_ERROR_INPARAM;
+    }
+
     return BT_EOK;
 }
 

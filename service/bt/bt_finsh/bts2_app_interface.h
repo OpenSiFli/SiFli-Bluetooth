@@ -118,13 +118,22 @@ bt_err_t bt_interface_conn_ext(unsigned char *mac, bt_profile_t ext_profile);
 bt_err_t bt_interface_conn_to_source_ext(unsigned char *mac, bt_profile_t ext_profile);
 
 /**
- * @brief                   Disconnect with the specified profile
+ * @brief                   Disconnect with the specified profile(hf sink)
  * @param[in] mac    Remote device address
  * @param[in] ext_profile : Profile value
  *
  * @return           bt_err_t
  **/
 bt_err_t bt_interface_disc_ext(unsigned char *mac, bt_profile_t ext_profile);
+
+/**
+ * @brief                   Disconnect with the specified profile(ag source)
+ * @param[in] mac    Remote device address
+ * @param[in] ext_profile : Profile value
+ *
+ * @return           bt_err_t
+ **/
+bt_err_t bt_interface_disc_to_source_ext(unsigned char *mac, bt_profile_t ext_profile);
 
 /**
  * @brief                   Reject connection
