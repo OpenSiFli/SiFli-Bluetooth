@@ -1509,7 +1509,14 @@ void ble_gap_event_process(sibles_msg_para_t *header, uint8_t *data_ptr, uint16_
             case GAPM_ACTV_TYPE_SCAN:
             {
                 ble_gap_start_scan_cnf_t ret;
-                act_info->scan_info.state = BLE_GAP_ACTV_STARTED;
+                // A pending stop owns cleanup; otherwise delete failed scans before retry.
+                if (act_info->scan_info.state == BLE_GAP_ACTV_STARTING)
+                {
+                    if (evt->status == HL_ERR_NO_ERROR)
+                        act_info->scan_info.state = BLE_GAP_ACTV_STARTED;
+                    else
+                        ble_gap_delete_scan(act_info);
+                }
                 ret.status = evt->status;
                 ble_event_publish(BLE_GAP_SCAN_START_CNF, &ret, sizeof(ble_gap_start_scan_cnf_t));
                 break;
@@ -1517,7 +1524,9 @@ void ble_gap_event_process(sibles_msg_para_t *header, uint8_t *data_ptr, uint16_
             case GAPM_ACTV_TYPE_INIT:
             {
                 ble_gap_create_connection_cnf_t ret;
-                act_info->init_info.state = BLE_GAP_ACTV_STARTED;
+                // The initiator can be reused after a failed start.
+                act_info->init_info.state = (evt->status == HL_ERR_NO_ERROR) ?
+                                            BLE_GAP_ACTV_STARTED : BLE_GAP_ACTV_CREATED;
                 ret.status = evt->status;
                 ble_event_publish(BLE_GAP_CREATE_CONNECTION_CNF, &ret, sizeof(ble_gap_create_connection_cnf_t));
                 break;
